@@ -1,115 +1,39 @@
 import { healthData, healthColors } from "../data/healthData.js";
-const chartSize = { width: 900, height: 280, margin: { top: 20, right: 52, bottom: 36, left: 48 } };
+const chartSize = { width: 900, height: 280, margin: { top: 20, right: 52, bottom: 42, left: 56 } };
 const parse = d3.timeParse("%Y-%m-%d");
 const raw = healthData.map((d) => ({ ...d, dateObj: parse(d.date), source: true })).sort((a, b) => a.dateObj - b.dateObj);
-const metricKeys = ["weightKg","bodyFatPct","visceralFat","waterPct","bmi","muscleKg","proteinPct","boneKg","bmrKcal","bodyScore","fatMassKg"];
-const formatMonth = d3.timeFormat("%b %Y");
+const metricKeys=["weightKg","bodyFatPct","visceralFat","waterPct","bmi","muscleKg","proteinPct","boneKg","bmrKcal","bodyScore","fatMassKg"];
+const state={period:"monthly",window:"all"};
+const monthKey=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; const yearKey=(d)=>`${d.getFullYear()}`;
+const fmt=(d)=>state.period==="monthly"?d3.timeFormat("%b %Y")(d):d3.timeFormat("%Y")(d);
+const curve=d3.curveCatmullRom.alpha(0.5);
 
-const state = { period: "monthly", window: "all" };
+const avg=(rows)=>Object.fromEntries(metricKeys.map(k=>[k,d3.mean(rows,r=>r[k])]));
+function aggregateMonthlyWithInterpolation(rows){const g=d3.group(rows,d=>monthKey(d.dateObj)); const m=Array.from(g,([key,val])=>({key,dateObj:new Date(`${key}-01`),...avg(val),source:true})).sort((a,b)=>a.dateObj-b.dateObj); const out=[]; for(let i=0;i<m.length-1;i++){const c=m[i],n=m[i+1]; out.push(c); const months=d3.timeMonth.count(c.dateObj,n.dateObj); for(let s=1;s<months;s++){const f=s/months,d=d3.timeMonth.offset(c.dateObj,s),r={key:monthKey(d),dateObj:d,source:false}; metricKeys.forEach(k=>r[k]=c[k]+(n[k]-c[k])*f); out.push(r);} } out.push(m.at(-1)); return out;}
+function aggregateYearly(rows){const g=d3.group(rows,d=>yearKey(d.dateObj)); return Array.from(g,([key,val])=>({key,dateObj:new Date(`${key}-01-01`),...avg(val),source:true})).sort((a,b)=>a.dateObj-b.dateObj)}
+const applyWindow=(d)=>state.window==="all"?d:d.slice(-Number(state.window));
+function createSvg(sel,h=chartSize.height){d3.select(sel).selectAll('*').remove(); const {width,margin}=chartSize; const svg=d3.select(sel).append('svg').attr('viewBox',`0 0 ${width} ${h}`); const g=svg.append('g').attr('transform',`translate(${margin.left},${margin.top})`); return{svg,g,iw:width-margin.left-margin.right,ih:h-margin.top-margin.bottom};}
+function ind(id,full,key){const el=document.getElementById(id); if(!el||full.length<2)return; const p=full.at(-2)[key],c=full.at(-1)[key],pct=p===0?0:((c-p)/p)*100; el.className=`indicator ${pct>0?'up':pct<0?'down':'flat'}`; el.textContent=`${pct>0?'↑ +':pct<0?'↓ ': '→ '}${pct.toFixed(2)}%`;}
+function legend(host,items){const h=d3.select(host); h.selectAll('.legend').remove(); const l=h.insert('div',':first-child').attr('class','legend'); items.forEach(it=>{const r=l.append('div').attr('class','legend-item').attr('data-key',it.key||''); r.append('span').attr('class','legend-swatch').style('background',it.color); r.append('span').text(it.name);});}
+function realPts(g,data,x,y,k,c){g.selectAll(`.pt-${k}`).data(data.filter(d=>d.source)).enter().append('circle').attr('class','real-point').attr('r',3).attr('cx',d=>x(d.dateObj)).attr('cy',d=>y(d[k])).attr('fill',c)}
 
-const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
-const yearKey = (d) => `${d.getFullYear()}`;
+function line(sel,data,key,color){const {g,iw,ih}=createSvg(sel); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,iw]); const y=d3.scaleLinear().domain(d3.extent(data,d=>d[key])).nice().range([ih,0]); g.append('path').datum(data).attr('fill','none').attr('stroke',color).attr('stroke-width',2.4).attr('d',d3.line().curve(curve).x(d=>x(d.dateObj)).y(d=>y(d[key]))); realPts(g,data,x,y,key,color); g.append('g').attr('class','axis').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x).ticks(6).tickFormat(fmt)); g.append('g').attr('class','axis').call(d3.axisLeft(y));}
+function bar(sel,data,key,color){const {g,iw,ih}=createSvg(sel); const x=d3.scaleBand().domain(data.map(d=>d.key)).range([0,iw]).padding(0.18); const y=d3.scaleLinear().domain([d3.min(data,d=>d[key])*.98,d3.max(data,d=>d[key])*1.02]).nice().range([ih,0]); g.selectAll('rect').data(data).enter().append('rect').attr('x',d=>x(d.key)).attr('y',d=>y(d[key])).attr('width',x.bandwidth()).attr('height',d=>ih-y(d[key])).attr('fill',color); g.append('g').attr('class','axis').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x).tickValues(x.domain().filter((_,i)=>i%Math.ceil(data.length/8)===0))); g.append('g').attr('class','axis').call(d3.axisLeft(y));}
+function dual(sel,data,lKey,lColor,rKey,rColor){const {g,iw,ih}=createSvg(sel); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,iw]); const yl=d3.scaleLinear().domain(d3.extent(data,d=>d[lKey])).nice().range([ih,0]); const yr=d3.scaleLinear().domain(d3.extent(data,d=>d[rKey])).nice().range([ih,0]); g.append('path').datum(data).attr('fill','none').attr('stroke',lColor).attr('stroke-width',2.4).attr('d',d3.line().curve(curve).x(d=>x(d.dateObj)).y(d=>yl(d[lKey]))); g.append('path').datum(data).attr('fill','none').attr('stroke',rColor).attr('stroke-width',2.4).attr('d',d3.line().curve(curve).x(d=>x(d.dateObj)).y(d=>yr(d[rKey]))); realPts(g,data,x,yl,lKey,lColor); realPts(g,data,x,yr,rKey,rColor); g.append('g').attr('class','axis').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x).ticks(6).tickFormat(fmt)); g.append('g').attr('class','axis').call(d3.axisLeft(yl)); g.append('g').attr('class','axis').attr('transform',`translate(${iw},0)`).call(d3.axisRight(yr));}
 
-function averageRows(rows){ const out={}; metricKeys.forEach((k)=> out[k]=d3.mean(rows,r=>r[k])); return out; }
+function trend(data){const series=[{key:'muscleKg',color:healthColors.muscle,name:'Músculo'},{key:'boneKg',color:healthColors.bone,name:'Hueso'},{key:'visceralFat',color:healthColors.visceralFat,name:'Grasa visceral'},{key:'bodyFatPct',color:healthColors.bodyFat,name:'Grasa corporal'}]; legend('#chart-trend-index',series); const norm=series.map(s=>{const v=data.map(d=>d[s.key]); const mn=d3.min(v),mx=d3.max(v); return {...s,data:data.map(d=>({dateObj:d.dateObj,value:(d[s.key]-mn)/((mx-mn)||1),source:d.source}))};}); const {g,iw,ih}=createSvg('#chart-trend-index',320); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,iw]); const y=d3.scaleLinear().domain([0,1]).range([ih,0]); norm.forEach(s=>{g.append('path').datum(s.data).attr('class',`trend-line line-${s.key}`).attr('fill','none').attr('stroke',s.color).attr('stroke-width',2.4).attr('d',d3.line().curve(curve).x(d=>x(d.dateObj)).y(d=>y(d.value))); g.selectAll(`.pt-${s.key}`).data(s.data.filter(d=>d.source)).enter().append('circle').attr('r',2.7).attr('cx',d=>x(d.dateObj)).attr('cy',d=>y(d.value)).attr('fill',s.color).attr('class','real-point');}); g.append('g').attr('class','axis').attr('transform',`translate(0,${ih})`).call(d3.axisBottom(x).ticks(8).tickFormat(fmt));
+  norm.forEach(s=>{
+    d3.selectAll(`.line-${s.key}, .legend-item[data-key='${s.key}']`).on('mouseover',()=>{d3.selectAll('.trend-line').classed('line-dim',true).classed('line-active',false); d3.select(`.line-${s.key}`).classed('line-dim',false).classed('line-active',true); d3.selectAll('.legend-item').classed('active',false); d3.select(`.legend-item[data-key='${s.key}']`).classed('active',true);}).on('mouseout',()=>{d3.selectAll('.trend-line').classed('line-dim',false).classed('line-active',false); d3.selectAll('.legend-item').classed('active',false);});
+  });
+}
+function donut(sel,label,value,color,max=100){const {svg}=createSvg(sel,220); const w=220,h=220,r=80; const g=svg.append('g').attr('transform',`translate(${w/2},${h/2})`); const arc=d3.arc().innerRadius(56).outerRadius(r); g.append('path').attr('d',arc({startAngle:0,endAngle:Math.PI*2})).attr('fill','#2a3253'); g.append('path').attr('d',arc({startAngle:0,endAngle:Math.PI*2*Math.max(0,Math.min(1,value/max))})).attr('fill',color); g.append('text').attr('text-anchor','middle').attr('y',6).attr('fill','#fff').style('font-size','20px').text(value.toFixed(1)); g.append('text').attr('text-anchor','middle').attr('y',28).attr('fill','#9aa3c7').style('font-size','11px').text(label);}
 
-function aggregateMonthlyWithInterpolation(rows){
-  const grouped = d3.group(rows, (d) => monthKey(d.dateObj));
-  const monthly = Array.from(grouped, ([key, val]) => ({ key, dateObj: new Date(`${key}-01T00:00:00`), ...averageRows(val), source: true }))
-    .sort((a,b)=>a.dateObj-b.dateObj);
-  const output = [];
-  for (let i = 0; i < monthly.length - 1; i++) {
-    const cur = monthly[i], next = monthly[i + 1]; output.push(cur);
-    const months = d3.timeMonth.count(cur.dateObj, next.dateObj);
-    if (months > 1) for (let step = 1; step < months; step++) {
-      const frac = step / months, d = d3.timeMonth.offset(cur.dateObj, step);
-      const row = { key: monthKey(d), dateObj: d, source: false };
-      metricKeys.forEach((k)=> row[k]=cur[k]+(next[k]-cur[k])*frac);
-      output.push(row);
-    }
-  }
-  output.push(monthly.at(-1));
-  return output;
+function renderAll(){const full=state.period==='yearly'?aggregateYearly(raw):aggregateMonthlyWithInterpolation(raw); const data=applyWindow(full); const last=full.at(-1);
+  donut('#donut-muscle','kg',last.muscleKg,healthColors.muscle,80); donut('#donut-bone','kg',last.boneKg,healthColors.bone,5); donut('#donut-bodyfat','%',last.bodyFatPct,healthColors.bodyFat,40); donut('#donut-visceral','nivel',last.visceralFat,healthColors.visceralFat,20);
+  line('#chart-muscle',data,'muscleKg',healthColors.muscle); bar('#chart-bone',data,'boneKg',healthColors.bone); bar('#chart-bodyfat',data,'bodyFatPct',healthColors.bodyFat); legend('#chart-fat-vs-visceral',[{key:'bodyFatPct',name:'Grasa corporal',color:healthColors.bodyFat},{key:'visceralFat',name:'Grasa visceral',color:healthColors.visceralFat}]); dual('#chart-fat-vs-visceral',data,'bodyFatPct',healthColors.bodyFat,'visceralFat',healthColors.visceralFat); trend(data); legend('#chart-protein-muscle',[{name:'Proteína',color:'#7e57c2'},{name:'Músculo',color:healthColors.muscle}]); dual('#chart-protein-muscle',data,'proteinPct','#7e57c2','muscleKg',healthColors.muscle); bar('#chart-water',data,'waterPct',healthColors.water); line('#chart-weight',data,'weightKg','#90caf9'); bar('#chart-bmr',data,'bmrKcal','#26a69a');
+  ind('ind-muscle',full,'muscleKg');ind('ind-bone',full,'boneKg');ind('ind-bodyfat',full,'bodyFatPct');ind('ind-fatvis',full,'visceralFat');ind('ind-protein-muscle',full,'muscleKg');ind('ind-water',full,'waterPct');ind('ind-weight',full,'weightKg');ind('ind-bmr',full,'bmrKcal');
 }
 
-function aggregateYearly(rows){
-  const grouped=d3.group(rows,d=>yearKey(d.dateObj));
-  return Array.from(grouped, ([key,val])=>({ key, dateObj:new Date(`${key}-01-01T00:00:00`), ...averageRows(val), source:true })).sort((a,b)=>a.dateObj-b.dateObj);
-}
-
-function applyWindow(data){
-  if (state.window === "all") return data;
-  const n = Number(state.window);
-  return data.slice(-n);
-}
-
-function formatTicks(period){ return period === "monthly" ? (d)=>formatMonth(d) : d3.timeFormat("%Y"); }
-function createSvg(selector){ d3.select(selector).selectAll("*").remove(); const {width,height,margin}=chartSize; const svg=d3.select(selector).append("svg").attr("viewBox",`0 0 ${width} ${height}`); const g=svg.append("g").attr("transform",`translate(${margin.left},${margin.top})`); return {svg,g,innerWidth:width-margin.left-margin.right,innerHeight:height-margin.top-margin.bottom}; }
-
-function updateIndicator(id, fullData, key){
-  const el=document.getElementById(id); if(!el || fullData.length<2) return;
-  const prev=fullData.at(-2)[key], curr=fullData.at(-1)[key];
-  const pct = prev === 0 ? 0 : ((curr-prev)/prev)*100;
-  if(pct>0.0001){el.className='indicator up';el.textContent=`↑ +${pct.toFixed(2)}%`;}
-  else if(pct<-0.0001){el.className='indicator down';el.textContent=`↓ ${pct.toFixed(2)}%`;}
-  else {el.className='indicator flat';el.textContent='→ 0.00%';}
-}
-
-function addLegend(selector, items){
-  const host=d3.select(selector); host.selectAll('.legend').remove();
-  const legend=host.insert('div',':first-child').attr('class','legend');
-  items.forEach((it)=>{const row=legend.append('div').attr('class','legend-item');row.append('span').attr('class','legend-swatch').style('background',it.color);row.append('span').text(it.name);});
-}
-
-function drawRealPoints(g,data,x,y,key,color){
-  g.selectAll(`.pt-${key}`).data(data.filter(d=>d.source)).enter().append('circle').attr('class','real-point').attr('r',3).attr('cx',d=>x(d.dateObj)).attr('cy',d=>y(d[key])).attr('fill',color);
-}
-
-function renderLine(selector,data,key,color){
-  const {g,innerWidth,innerHeight}=createSvg(selector); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,innerWidth]); const y=d3.scaleLinear().domain(d3.extent(data,d=>d[key])).nice().range([innerHeight,0]);
-  g.append('path').datum(data).attr('fill','none').attr('stroke',color).attr('stroke-width',2.2).attr('d',d3.line().x(d=>x(d.dateObj)).y(d=>y(d[key])));
-  drawRealPoints(g,data,x,y,key,color);
-  g.append('g').attr('class','axis').attr('transform',`translate(0,${innerHeight})`).call(d3.axisBottom(x).ticks(6).tickFormat(formatTicks(state.period)));
-  g.append('g').attr('class','axis').call(d3.axisLeft(y));
-}
-
-function renderBar(selector,data,key,color){
-  const {g,innerWidth,innerHeight}=createSvg(selector); const x=d3.scaleBand().domain(data.map(d=>d.key)).range([0,innerWidth]).padding(0.18); const y=d3.scaleLinear().domain([d3.min(data,d=>d[key])*0.98,d3.max(data,d=>d[key])*1.02]).nice().range([innerHeight,0]);
-  g.selectAll('rect').data(data).enter().append('rect').attr('x',d=>x(d.key)).attr('y',d=>y(d[key])).attr('width',x.bandwidth()).attr('height',d=>innerHeight-y(d[key])).attr('fill',color);
-  g.append('g').attr('class','axis').attr('transform',`translate(0,${innerHeight})`).call(d3.axisBottom(x).tickValues(x.domain().filter((_,i)=>i%Math.ceil(data.length/8)===0)));
-  g.append('g').attr('class','axis').call(d3.axisLeft(y));
-}
-
-function renderDual(selector,data,leftKey,leftColor,rightKey,rightColor){
-  const {g,innerWidth,innerHeight}=createSvg(selector); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,innerWidth]); const yl=d3.scaleLinear().domain(d3.extent(data,d=>d[leftKey])).nice().range([innerHeight,0]); const yr=d3.scaleLinear().domain(d3.extent(data,d=>d[rightKey])).nice().range([innerHeight,0]);
-  g.append('path').datum(data).attr('fill','none').attr('stroke',leftColor).attr('stroke-width',2.2).attr('d',d3.line().x(d=>x(d.dateObj)).y(d=>yl(d[leftKey])));
-  g.append('path').datum(data).attr('fill','none').attr('stroke',rightColor).attr('stroke-width',2.2).attr('d',d3.line().x(d=>x(d.dateObj)).y(d=>yr(d[rightKey])));
-  drawRealPoints(g,data,x,yl,leftKey,leftColor); drawRealPoints(g,data,x,yr,rightKey,rightColor);
-  g.append('g').attr('class','axis').attr('transform',`translate(0,${innerHeight})`).call(d3.axisBottom(x).ticks(6).tickFormat(formatTicks(state.period)));
-  g.append('g').attr('class','axis').call(d3.axisLeft(yl)); g.append('g').attr('class','axis').attr('transform',`translate(${innerWidth},0)`).call(d3.axisRight(yr));
-}
-
-function renderTrend(data){
-  const series=[{key:'muscleKg',color:healthColors.muscle,name:'Músculo'},{key:'boneKg',color:healthColors.bone,name:'Hueso'},{key:'visceralFat',color:healthColors.visceralFat,name:'Grasa visceral'},{key:'bodyFatPct',color:healthColors.bodyFat,name:'Grasa corporal'}];
-  addLegend('#chart-trend-index',series);
-  const normalized=series.map(s=>{const vals=data.map(d=>d[s.key]);const min=d3.min(vals),max=d3.max(vals);return {...s,data:data.map(d=>({dateObj:d.dateObj,value:(d[s.key]-min)/((max-min)||1),source:d.source}))};});
-  const {g,innerWidth,innerHeight}=createSvg('#chart-trend-index'); const x=d3.scaleTime().domain(d3.extent(data,d=>d.dateObj)).range([0,innerWidth]); const y=d3.scaleLinear().domain([0,1]).range([innerHeight,0]);
-  normalized.forEach(s=>{g.append('path').datum(s.data).attr('fill','none').attr('stroke',s.color).attr('stroke-width',2.2).attr('d',d3.line().x(d=>x(d.dateObj)).y(d=>y(d.value))); g.selectAll(`.pt-${s.key}`).data(s.data.filter(d=>d.source)).enter().append('circle').attr('class','real-point').attr('r',2.5).attr('cx',d=>x(d.dateObj)).attr('cy',d=>y(d.value)).attr('fill',s.color);});
-}
-
-function renderAll(){
-  const full = state.period === 'yearly' ? aggregateYearly(raw) : aggregateMonthlyWithInterpolation(raw);
-  const data = applyWindow(full);
-  renderLine('#chart-muscle', data, 'muscleKg', healthColors.muscle);
-  renderBar('#chart-bone', data, 'boneKg', healthColors.bone);
-  renderBar('#chart-bodyfat', data, 'bodyFatPct', healthColors.bodyFat);
-  addLegend('#chart-fat-vs-visceral',[{name:'Grasa corporal',color:healthColors.bodyFat},{name:'Grasa visceral',color:healthColors.visceralFat}]);
-  renderDual('#chart-fat-vs-visceral',data,'bodyFatPct',healthColors.bodyFat,'visceralFat',healthColors.visceralFat);
-  renderTrend(data);
-  addLegend('#chart-protein-muscle',[{name:'Proteína',color:'#7e57c2'},{name:'Músculo',color:healthColors.muscle}]);
-  renderDual('#chart-protein-muscle',data,'proteinPct','#7e57c2','muscleKg',healthColors.muscle);
-  updateIndicator('ind-muscle',full,'muscleKg'); updateIndicator('ind-bone',full,'boneKg'); updateIndicator('ind-bodyfat',full,'bodyFatPct'); updateIndicator('ind-fatvis',full,'visceralFat'); updateIndicator('ind-protein-muscle',full,'muscleKg');
-}
-
-document.getElementById('period-selector').addEventListener('change',(e)=>{state.period=e.target.value; renderAll();});
-document.getElementById('window-selector').addEventListener('change',(e)=>{state.window=e.target.value; renderAll();});
+document.getElementById('period-selector').addEventListener('change',e=>{state.period=e.target.value;renderAll();});
+document.getElementById('window-selector').addEventListener('change',e=>{state.window=e.target.value;renderAll();});
 renderAll();
