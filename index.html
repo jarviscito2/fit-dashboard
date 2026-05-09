@@ -11,16 +11,13 @@
     <header class="topbar">
       <h1>Fit Dashboard</h1>
       <div class="controls">
-        <label>Periodo:
-          <select id="period-selector"><option value="monthly" selected>Mensual</option><option value="yearly">Anual</option></select>
-        </label>
-        <label>Ventana:
-          <select id="window-selector"><option value="all" selected>Todo</option><option value="12">Últimos 12</option><option value="6">Últimos 6</option><option value="3">Últimos 3</option></select>
-        </label>
+        <label>Periodo: <select id="period-selector"><option value="monthly" selected>Mensual</option><option value="yearly">Anual</option></select></label>
+        <label>Ventana: <select id="window-selector"><option value="all" selected>Todo</option><option value="12">Últimos 12</option><option value="6">Últimos 6</option><option value="3">Últimos 3</option></select></label>
       </div>
     </header>
 
-    <section class="grid donuts-row donuts-four">
+    <section class="grid donuts-row donuts-five">
+      <article class="card"><h2>Peso <span id="ind-donut-weight" class="indicator"></span></h2><div id="donut-weight"></div></article>
       <article class="card"><h2>Músculo <span id="ind-donut-muscle" class="indicator"></span></h2><div id="donut-muscle"></div></article>
       <article class="card"><h2>Hueso <span id="ind-donut-bone" class="indicator"></span></h2><div id="donut-bone"></div></article>
       <article class="card"><h2>Grasa corporal <span id="ind-donut-bodyfat" class="indicator"></span></h2><div id="donut-bodyfat"></div></article>
@@ -28,14 +25,15 @@
     </section>
 
     <section class="grid">
-            <article class="card"><h2>Músculo <span id="ind-muscle" class="indicator"></span></h2><div id="chart-muscle"></div></article>
+      <article class="card"><h2>Peso <span id="ind-weight" class="indicator"></span></h2><div id="chart-weight"></div></article>
+      <article class="card"><h2>Músculo <span id="ind-muscle" class="indicator"></span></h2><div id="chart-muscle"></div></article>
       <article class="card"><h2>Huesos <span id="ind-bone" class="indicator"></span></h2><div id="chart-bone"></div></article>
       <article class="card"><h2>Grasa corporal <span id="ind-bodyfat" class="indicator"></span></h2><div id="chart-bodyfat"></div></article>
       <article class="card"><h2>Grasa vs Grasa visceral <span id="ind-fatvis" class="indicator"></span></h2><div id="chart-fat-vs-visceral"></div></article>
-      <article class="card full-width"><h2>Tendencia comparada (sin ejes Y) <span id="ind-trend" class="indicator"></span></h2><div id="chart-trend-index"></div></article>
-      <article class="card"><h2>Proteína vs Músculo (dual eje Y) <span id="ind-protein-muscle" class="indicator"></span></h2><div id="chart-protein-muscle"></div></article>
+      <article class="card full-width"><h2>Tendencia comparada <span id="ind-trend" class="indicator"></span></h2><div id="chart-trend-index"></div></article>
+      <article class="card"><h2>Proteína vs Músculo <span id="ind-protein-muscle" class="indicator"></span></h2><div id="chart-protein-muscle"></div></article>
       <article class="card"><h2>Agua <span id="ind-water" class="indicator"></span></h2><div id="chart-water"></div></article>
-            <article class="card"><h2>Tasa metabólica basal <span id="ind-bmr" class="indicator"></span></h2><div id="chart-bmr"></div></article>
+      <article class="card"><h2>Tasa metabólica basal <span id="ind-bmr" class="indicator"></span></h2><div id="chart-bmr"></div></article>
     </section>
   </main>
   <script src="./node_modules/d3/dist/d3.min.js"></script>
